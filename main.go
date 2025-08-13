@@ -17,6 +17,7 @@ import (
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/spf13/cobra"
 )
 
 const dbDirName = ".tt"
@@ -412,81 +413,157 @@ func reportRange(db *sql.DB, start, end time.Time) error {
 	return nil
 }
 
-func printHelp() {
-	fmt.Println(`tt - simple CLI time tracker
-
-commands:
-  start <alias> [desc]      Start tracking alias
-  stop [--at HH:MM]         Stop current tracking (optional time)
-  cancel                    Cancel any running timer(s)
-  log <alias> <start> <end> [desc]  Add retroactive entry
-  list                      Show recent entries
-  edit <id> [--start hh:mm] [--end hh:mm] [--desc text]
-  alias <short> <name>      Create alias
-  alias rm <short>          Remove alias
-  aliases                   List aliases
-  status                    Show current running timer
-  report [today|YYYY-MM-DD|--from YYYY-MM-DD --to YYYY-MM-DD]
-`)
-}
-
 func main() {
-	if len(os.Args) < 2 {
-		printHelp()
-		return
-	}
-	cmd := os.Args[1]
 	db, err := ensureDB()
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	args := os.Args[2:]
-	switch cmd {
-	case "start", "s":
-		if err := cmdStart(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "stop":
-		if err := cmdStop(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "cancel":
-		if err := cmdCancel(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "log", "l":
-		if err := cmdLog(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "list":
-		if err := cmdList(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "edit":
-		if err := cmdEdit(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "alias":
-		if err := cmdAlias(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "aliases":
-		if err := cmdAliases(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "status":
-		if err := cmdStatus(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "report":
-		if err := cmdReport(db, args); err != nil {
-			fmt.Println("ERROR:", err)
-		}
-	case "help", "-h", "--help":
-		printHelp()
-	default:
-		fmt.Println("Unknown command:", cmd)
-		printHelp()
+
+	var rootCmd = &cobra.Command{
+		Use:   "tt",
+		Short: "Minimal CLI time tracker",
+		Long:  "tt - Minimal CLI time tracker in Go",
+	}
+
+	var startCmd = &cobra.Command{
+		Use:   "start <alias> [description]",
+		Short: "Start tracking a task",
+		Args:  cobra.MinimumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := cmdStart(db, args); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+
+	var stopAt string
+	var stopCmd = &cobra.Command{
+		Use:   "stop",
+		Short: "Stop tracking the current task",
+		Run: func(cmd *cobra.Command, args []string) {
+			argList := []string{}
+			if stopAt != "" {
+				argList = append(argList, "--at", stopAt)
+			}
+			if err := cmdStop(db, argList); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+	stopCmd.Flags().StringVar(&stopAt, "at", "", "Stop at specific time (HH:MM)")
+
+	var cancelCmd = &cobra.Command{
+		Use:   "cancel",
+		Short: "Cancel any active timer without recording it",
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := cmdCancel(db, args); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+
+	var logCmd = &cobra.Command{
+		Use:   "log <alias> <start> <end> [description]",
+		Short: "Add a retroactive entry",
+		Args:  cobra.MinimumNArgs(3),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := cmdLog(db, args); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+
+	var listCmd = &cobra.Command{
+		Use:   "list",
+		Short: "List recent entries",
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := cmdList(db, args); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+
+	var editStart, editEnd, editDesc string
+	var editCmd = &cobra.Command{
+		Use:   "edit <id>",
+		Short: "Edit an existing entry",
+		Args:  cobra.MinimumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			argList := []string{args[0]}
+			if editStart != "" {
+				argList = append(argList, "--start", editStart)
+			}
+			if editEnd != "" {
+				argList = append(argList, "--end", editEnd)
+			}
+			if editDesc != "" {
+				argList = append(argList, "--desc", editDesc)
+			}
+			if err := cmdEdit(db, argList); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+	editCmd.Flags().StringVar(&editStart, "start", "", "Edit start time (HH:MM)")
+	editCmd.Flags().StringVar(&editEnd, "end", "", "Edit end time (HH:MM)")
+	editCmd.Flags().StringVar(&editDesc, "desc", "", "Edit description")
+
+	var aliasCmd = &cobra.Command{
+		Use:   "alias <short> <name>",
+		Short: "Create or update an alias",
+		Args:  cobra.MinimumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := cmdAlias(db, args); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+
+	var aliasesCmd = &cobra.Command{
+		Use:   "aliases",
+		Short: "List all aliases",
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := cmdAliases(db); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+
+	var statusCmd = &cobra.Command{
+		Use:   "status",
+		Short: "Show the currently tracked task",
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := cmdStatus(db, args); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+
+	var reportFrom, reportTo string
+	var reportCmd = &cobra.Command{
+		Use:   "report [today|YYYY-MM-DD|--from YYYY-MM-DD --to YYYY-MM-DD]",
+		Short: "Show a report of tracked time",
+		Args:  cobra.ArbitraryArgs,
+		Run: func(cmd *cobra.Command, args []string) {
+			argList := []string{}
+			if reportFrom != "" && reportTo != "" {
+				argList = append(argList, "--from", reportFrom, "--to", reportTo)
+			} else if len(args) > 0 {
+				argList = args
+			}
+			if err := cmdReport(db, argList); err != nil {
+				fmt.Println("ERROR:", err)
+			}
+		},
+	}
+	reportCmd.Flags().StringVar(&reportFrom, "from", "", "Report from date (YYYY-MM-DD)")
+	reportCmd.Flags().StringVar(&reportTo, "to", "", "Report to date (YYYY-MM-DD)")
+
+	rootCmd.AddCommand(startCmd, stopCmd, cancelCmd, logCmd, listCmd, editCmd, aliasCmd, aliasesCmd, statusCmd, reportCmd)
+
+	if err := rootCmd.Execute(); err != nil {
+		fmt.Println("ERROR:", err)
+		os.Exit(1)
 	}
 }
