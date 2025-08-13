@@ -155,6 +155,32 @@ tt edit 3 --desc "Refactored login service"
 tt report today
 ```
 
+## Testing Strategy
+
+To ensure the reliability of `tt`, tests can be implemented using Go’s built-in `testing` package. Recommended practices include:
+
+- **Temporary SQLite database**: For each test, create a temporary database file to avoid interfering with real data.
+- **Mocking time**: Replace `time.Now()` calls with a mockable function so tests can assert on exact timestamps.
+- **Command isolation**: Test each command function (`cmdStart`, `cmdStop`, `cmdLog`, etc.) in isolation by providing controlled input arguments and verifying expected database changes.
+- **End-to-end tests**: Simulate running CLI commands end-to-end using a temporary environment to verify output and side effects.
+
+Example test setup snippet:
+
+```go
+func setupTestDB(t *testing.T) (*sql.DB, func()) {
+    tmpfile := filepath.Join(os.TempDir(), fmt.Sprintf("tt_test_%d.db", time.Now().UnixNano()))
+    db, err := sql.Open("sqlite3", tmpfile)
+    if err != nil {
+        t.Fatal(err)
+    }
+    if err := migrate(db); err != nil {
+        t.Fatal(err)
+    }
+    cleanup := func() { db.Close(); os.Remove(tmpfile) }
+    return db, cleanup
+}
+```
+
 ## License
 
 MIT
